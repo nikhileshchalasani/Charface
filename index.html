@@ -3,22 +3,149 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Animated ASCII Portrait</title>
+  <title>Charface</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <canvas id="portrait" aria-label="An animated portrait drawn with ASCII characters"></canvas>
 
+  <!-- Subtle top-right theme toggle available on welcome screen -->
+  <button id="welcome-theme" class="icon-pill corner-tr" type="button" aria-label="Toggle theme" title="Toggle theme (T)">
+    <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="4"></circle>
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+    </svg>
+    <svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+    </svg>
+  </button>
+
   <!-- Shown only when no photo is embedded yet -->
-  <div id="welcome" hidden>
-    <h1>Animated ASCII Portrait</h1>
-    <p>Turn any photo into a living, breathing portrait made of characters.<br />
-       Your photo stays on your computer: nothing is uploaded.</p>
-    <label class="button">Choose a photo<input id="picker" type="file" accept="image/*" hidden /></label>
-    <p class="small">or drop one anywhere on this page</p>
+  <main id="welcome" hidden>
+    <section class="hero-card" aria-labelledby="hero-title">
+      <span class="corner tl" aria-hidden="true"></span>
+      <span class="corner tr" aria-hidden="true"></span>
+      <span class="corner bl" aria-hidden="true"></span>
+      <span class="corner br" aria-hidden="true"></span>
+
+      <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span>Local-only &middot; Zero uploads</p>
+      <h1 id="hero-title">Charface</h1>
+      <p class="subtitle">Turn any photo into a living, breathing portrait rendered in glowing characters. Runs entirely in your browser.</p>
+
+      <div class="cta-row">
+        <label class="button primary">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="17 8 12 3 7 8"></polyline>
+            <line x1="12" y1="3" x2="12" y2="15"></line>
+          </svg>
+          <span>Choose a photo</span>
+          <input id="picker" type="file" accept="image/*" class="sr-only" />
+        </label>
+        <p class="small">or drag &amp; drop a JPG / PNG anywhere</p>
+      </div>
+
+      <ul class="chips" aria-label="Features">
+        <li>Breathing</li>
+        <li>Eye-tracking</li>
+        <li>Hair wind</li>
+        <li>PNG &amp; WebM</li>
+      </ul>
+    </section>
+  </main>
+
+  <!-- Bottom-left status / subtle hint pill -->
+  <div id="hud-status" hidden>
+    <button id="hint-pill" type="button" aria-label="Open controls">
+      <span id="hint-text">Press <kbd>?</kbd> for controls</span>
+    </button>
+    <button id="rec-badge" type="button" hidden aria-label="Stop recording">
+      <span class="rec-dot" aria-hidden="true"></span>
+      <span>REC <span id="rec-time">0:00</span></span>
+    </button>
   </div>
 
-  <div id="toast" hidden></div>
+  <!-- Bottom-right quick action dock (shown once a photo loads) -->
+  <nav id="hud-dock" aria-label="Quick actions" hidden>
+    <button class="icon-pill" type="button" data-action="theme" title="Toggle theme (T)" aria-label="Toggle theme">
+      <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"></circle>
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+      </svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+      </svg>
+    </button>
+    <button class="icon-pill" type="button" data-action="save" title="Save PNG (S)" aria-label="Save PNG">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+        <polyline points="7 10 12 15 17 10"></polyline>
+        <line x1="12" y1="15" x2="12" y2="3"></line>
+      </svg>
+    </button>
+    <button class="icon-pill" type="button" data-action="record" id="dock-record" title="Record clip (V)" aria-label="Record clip">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+        <circle cx="12" cy="12" r="6"></circle>
+      </svg>
+    </button>
+    <button id="help-toggle" class="icon-pill" type="button" aria-label="Controls" aria-expanded="false" aria-controls="controls-panel" title="Controls (?)">?</button>
+  </nav>
+
+  <div id="controls-panel" role="dialog" aria-label="Controls" hidden>
+    <div class="panel-head">
+      <span>Studio Controls</span>
+      <button id="help-close" type="button" aria-label="Close controls">&times;</button>
+    </div>
+
+    <div class="panel-section">
+      <div class="section-label">Portrait</div>
+      <div class="panel-grid">
+        <button type="button" data-action="calib"><kbd>C</kbd><span>Calibrate</span></button>
+        <button type="button" data-action="replay"><kbd>R</kbd><span>Replay</span></button>
+        <button type="button" data-action="debug" id="debug-btn"><kbd>D</kbd><span>Debug</span></button>
+        <label class="panel-file"><kbd>+</kbd><span>New photo</span><input id="picker-alt" type="file" accept="image/*" class="sr-only" /></label>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <div class="section-label">Tuning</div>
+      <label class="slider-row">
+        <span>Detail <small id="detail-val">9.5px</small></span>
+        <input id="detail-slider" type="range" min="6.5" max="14" step="0.5" value="9.5" />
+      </label>
+      <label class="slider-row">
+        <span>Glow <small id="glow-val">60%</small></span>
+        <input id="glow-slider" type="range" min="0" max="100" step="5" value="60" />
+      </label>
+    </div>
+
+    <div class="panel-section">
+      <div class="section-label">Export</div>
+      <div class="panel-grid">
+        <button type="button" data-action="save"><kbd>S</kbd><span>Save PNG</span></button>
+        <button type="button" data-action="record" id="record-btn"><kbd>V</kbd><span>Record clip</span></button>
+        <button type="button" data-action="export" class="span-2"><kbd>E</kbd><span>Download my-portrait.js</span></button>
+      </div>
+    </div>
+
+    <div class="panel-footer">
+      <button type="button" data-action="theme" id="theme-btn"><kbd>T</kbd><span id="theme-label">Theme: Dark</span></button>
+    </div>
+  </div>
+
+  <div id="drop-overlay" aria-hidden="true" hidden>
+    <div class="drop-box">
+      <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+        <circle cx="8.5" cy="8.5" r="1.5"></circle>
+        <polyline points="21 15 16 10 5 21"></polyline>
+      </svg>
+      <strong>Drop photo to transform</strong>
+      <span>Processed locally &middot; JPG, PNG, WebP</span>
+    </div>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="portrait.js"></script>
   <!-- Your own photo + settings (created by tools/embed-photo.js, never committed) -->

@@ -1,5 +1,5 @@
 /*
- * Animated ASCII Portrait
+ * Charface
  * ---------------------
  * Turns a photo into ASCII characters on a <canvas> and brings it to life in a
  * cinematic full-window scene: a camera pull-back reveal, breathing, swaying hair,
@@ -18,7 +18,8 @@
   const SCRAMBLE = "!<>-_\\/[]{}=+*^?#%@$&01";
   const FONT = "'Courier New', ui-monospace, Menlo, monospace";
   const CHAR_ASPECT = 0.6;             // monospace glyph width ÷ height
-  const CHAR_SIZE = 9.5;               // character height in px: smaller = more detail
+  let charSize = 9.5;                  // character height in px: smaller = more detail
+  let glowStrength = 0.6;              // 0..1 bloom overlay opacity
   const REVEAL_SECONDS = 3.4;
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -28,6 +29,7 @@
   let settings = window.PORTRAIT_SETTINGS || {};
   let theme = localStorage.getItem("ascii-theme") || "dark"; // "dark" | "paper"
   let image = null;
+  let imageSrc = "";
   let cells = [];        // every visible character of the portrait
   let grid = [];         // grid[row][col] -> cell or null
   let eyes = [];
@@ -75,7 +77,14 @@
     canvas.style.width = W + "px"; canvas.style.height = H + "px";
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     stage = { x: 0, y: 0, w: W, h: H };
-    if (!image) return;
+    ensureGrain();
+    if (!image) {
+      // Ambient ASCII fog grid for the welcome screen.
+      bg.h = 19; bg.w = bg.h * CHAR_ASPECT;
+      bg.cols = Math.ceil(W / bg.w); bg.rows = Math.ceil(H / bg.h);
+      bg.skip = new Uint8Array(bg.cols * bg.rows);
+      return;
+    }
 
     // The scene fills the whole window: no bars or frame, the backdrop runs edge to edge.
     stage = { x: 0, y: 0, w: W, h: H };
@@ -83,7 +92,7 @@
     // Portrait fills the frame height and runs off the bottom edge, like a film close-up.
     const imgAspect = image.width / image.height;
     const portraitH = W >= H ? stage.h * (imgAspect > 1 ? 1.0 : 1.1) : Math.min(stage.h * 0.9, (stage.w * 0.96) / imgAspect);
-    rows = clamp(Math.round(portraitH / CHAR_SIZE), 40, 130);   // chunky but detailed characters
+    rows = clamp(Math.round(portraitH / charSize), 40, 130);   // chunky but detailed characters
     cols = Math.round((rows * imgAspect) / CHAR_ASPECT);
     cellH = portraitH / rows; cellW = cellH * CHAR_ASPECT;
     offsetX = stage.x + (stage.w - cols * cellW) / 2;
@@ -146,6 +155,7 @@
 
     const face = settings.face || { x: 0.5, y: 0.35, w: 0.22, h: 0.28 };
     const fcx = face.x * cols, fcy = face.y * rows;
+    const windDir = ((settings.wind && settings.wind.x) ?? 1) < 0 ? -1 : 1;
     cells = []; grid = Array.from({ length: rows }, () => new Array(cols).fill(null));
 
     for (let r = 0; r < rows; r++) {
@@ -161,6 +171,7 @@
         const lum = clamp(base + detail * 1.6, 0, 1);
 
         const cell = { c, r, R, G, B, lum };
+        if (inHand) cell.hand = true;
         // Face oval distance (1 = on the edge). Hair = darker cells outside the face.
         const fd = Math.hypot((c - fcx) / (face.w * cols), (r - fcy) / (face.h * rows));
         const onBody = (settings.body || []).some((poly) => pointInPoly(c / cols, r / rows, poly));
@@ -193,7 +204,7 @@
           // edge on the windward side. The rest stay almost still, like real hair.
           // (worked out below, once we know which cells are at the edge)
           cell.strand = strand;
-          cell.windSide = smooth(face.x - 0.05, face.x + 0.3, c / cols);   // 0 = sheltered side
+          cell.windSide = smooth(-0.05, 0.3, (c / cols - face.x) * windDir);   // 0 = sheltered side
         }
         cells.push(cell);
         grid[r][c] = cell;
@@ -268,6 +279,7 @@
       if ((0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2]) / 255 < 0.8) dark[i] = 1;
     }
     const face = settings.face || { x: 0.5 };
+    const windDir = ((settings.wind && settings.wind.x) ?? 1) < 0 ? -1 : 1;
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         if (grid[r][c]) continue;   // already a normal character
@@ -307,16 +319,31 @@
           hair: 1, strand, body: r / rows,
           sPhase: hash(strand, 1) * 6.283, sSpeed: 0.6 + hash(strand, 2) * 0.8,
           // Flyaways always catch the wind, more on the windward side.
-          sAmp: (0.7 + hash(strand, 3) * 0.8) * (0.4 + 0.6 * smooth(face.x - 0.05, face.x + 0.3, c / cols)),
+          sAmp: (0.7 + hash(strand, 3) * 0.8) * (0.4 + 0.6 * smooth(-0.05, 0.3, (c / cols - face.x) * windDir)),
           delay: 0.4 + (REVEAL_SECONDS - 1.2) + hash(c, r) * 0.6, seed: hash(r, c, 7),
         });
       }
     }
   }
 
+  function ensureGrain() {
+    if (grain) return;
+    const grainCanvas = document.createElement("canvas");
+    grainCanvas.width = grainCanvas.height = 160;
+    const g = grainCanvas.getContext("2d");
+    const img = g.createImageData(160, 160);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const v = Math.random() * 255;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    grain = ctx.createPattern(grainCanvas, "repeat");
+  }
+
   // Character + colour for every cell depend on the theme.
   function applyTheme() {
     document.body.dataset.theme = theme;
+    if (themeLabel) themeLabel.textContent = `Theme: ${theme === "dark" ? "Dark" : "Paper"}`;
     for (const cell of cells) {
       const { lum, R, G, B } = cell;
       // High contrast: shadows thin out, skin and highlights become bright solid glyphs.
@@ -334,17 +361,7 @@
       r = clamp((r / m) * value, 0, 255) | 0; g = clamp((g / m) * value, 0, 255) | 0; b = clamp((b / m) * value, 0, 255) | 0;
       cell.color = `rgb(${r},${g},${b})`;
     }
-    // Film grain texture, made once.
-    grain = document.createElement("canvas");
-    grain.width = grain.height = 160;
-    const g = grain.getContext("2d");
-    const img = g.createImageData(160, 160);
-    for (let i = 0; i < img.data.length; i += 4) {
-      const v = Math.random() * 255;
-      img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255;
-    }
-    g.putImageData(img, 0, 0);
-    grain = ctx.createPattern(grain, "repeat");
+    ensureGrain();
   }
 
   // Collect the cells inside each eye so we can blink and move the pupils.
@@ -391,7 +408,12 @@
     ctx.beginPath(); ctx.rect(S.x, S.y, S.w, S.h); ctx.clip();
     ctx.fillStyle = dark ? "#050505" : "#f2f2f2";
     ctx.fillRect(S.x, S.y, S.w, S.h);
-    if (!cells.length) { ctx.restore(); return; }
+    if (!cells.length) {
+      drawBackdrop(t, reduceMotion ? 0.25 : 0.9, dark);
+      drawLens(t, dark);
+      ctx.restore();
+      return;
+    }
 
     // Smooth mouse: glide toward the pointer, fade in/out.
     mouse.sx += (mouse.x - mouse.sx) * 0.14;
@@ -552,7 +574,7 @@
       ctx.drawImage(image, offsetX, offsetY, cols * cellW, rows * cellH);
       ctx.globalAlpha = 1;
       ctx.strokeStyle = "lime"; ctx.lineWidth = 1;
-      const f = settings.face || {};
+      const f = settings.face || { x: 0.5, y: 0.35, w: 0.22, h: 0.28 };
       ctx.beginPath();
       ctx.ellipse(offsetX + f.x * cols * cellW, offsetY + f.y * rows * cellH, f.w * cols * cellW, f.h * rows * cellH, 0, 0, 6.29);
       for (const e of eyes) { ctx.moveTo(offsetX + (e.cx + e.rx) * cellW, offsetY + e.cy * cellH); ctx.ellipse(offsetX + e.cx * cellW, offsetY + e.cy * cellH, e.rx * cellW, e.ry * cellH, 0, 0, 6.29); }
@@ -563,11 +585,38 @@
       for (const line of settings.fingers || []) {
         line.forEach(([hx, hy], i) => ctx[i ? "lineTo" : "moveTo"](offsetX + hx * cols * cellW, offsetY + hy * rows * cellH));
       }
-      if (settings.hand) {
+      if (settings.hand && settings.hand.length > 2) {
         settings.hand.forEach(([hx, hy], i) => ctx[i ? "lineTo" : "moveTo"](offsetX + hx * cols * cellW, offsetY + hy * rows * cellH));
         ctx.closePath();
       }
       ctx.stroke();
+    }
+    if (calib && !calib.done && calib.pts.length) {   // numbered crosshairs for calibration clicks
+      ctx.strokeStyle = "lime";
+      ctx.fillStyle = "lime";
+      ctx.lineWidth = 1.5;
+      ctx.font = "bold 11px ui-monospace, Menlo, monospace";
+      ctx.textBaseline = "bottom";
+      calib.pts.forEach(([px, py], i) => {
+        const cx = offsetX + px * cols * cellW;
+        const cy = offsetY + py * rows * cellH;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+        ctx.moveTo(cx - 12, cy); ctx.lineTo(cx + 12, cy);
+        ctx.moveTo(cx, cy - 12); ctx.lineTo(cx, cy + 12);
+        ctx.stroke();
+        ctx.fillText(String(i + 1), cx + 9, cy - 6);
+      });
+    }
+    if (calib && !calib.done && mouse.active) {   // live targeting reticle during calibration
+      ctx.strokeStyle = "rgba(91, 227, 125, 0.75)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(mx - 18, my); ctx.lineTo(mx + 18, my);
+      ctx.moveTo(mx, my - 18); ctx.lineTo(mx, my + 18);
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
     ctx.restore();
 
@@ -615,15 +664,28 @@
   // like a bright screen. Done at low resolution so it stays fast.
   const bloom = document.createElement("canvas");
   const bctx = bloom.getContext("2d");
+  const bloomTiny = document.createElement("canvas");
+  const btctx = bloomTiny.getContext("2d");
+  const hasCanvasFilter = typeof ctx.filter === "string";
   function drawBloom(W, H) {
+    if (glowStrength <= 0.01) return;
     const bw = Math.ceil(W / 3), bh = Math.ceil(H / 3);
     if (bloom.width !== bw || bloom.height !== bh) { bloom.width = bw; bloom.height = bh; }
+    bctx.clearRect(0, 0, bloom.width, bloom.height);
     bctx.drawImage(canvas, 0, 0, bloom.width, bloom.height);
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = 0.6;
-    ctx.filter = "blur(5px)";
-    ctx.drawImage(bloom, 0, 0, W, H);
+    ctx.globalAlpha = hasCanvasFilter ? glowStrength : glowStrength * 0.75;
+    if (hasCanvasFilter) {
+      ctx.filter = "blur(5px)";
+      ctx.drawImage(bloom, 0, 0, W, H);
+    } else {
+      const tw = Math.max(1, Math.ceil(W / 8)), th = Math.max(1, Math.ceil(H / 8));
+      if (bloomTiny.width !== tw || bloomTiny.height !== th) { bloomTiny.width = tw; bloomTiny.height = th; }
+      btctx.clearRect(0, 0, tw, th);
+      btctx.drawImage(bloom, 0, 0, tw, th);
+      ctx.drawImage(bloomTiny, 0, 0, W, H);
+    }
     ctx.restore();
   }
 
@@ -655,8 +717,17 @@
     const img = new Image();
     img.onload = () => {
       image = img;
+      imageSrc = src;
       if (newSettings) settings = newSettings;
       startTime = performance.now();
+      if (welcomeTheme) welcomeTheme.hidden = true;
+      if (hudDock) hudDock.hidden = false;
+      if (hudStatus) hudStatus.hidden = false;
+      if (hintPill) {
+        hintPill.classList.remove("faded");
+        clearTimeout(hintTimer);
+        hintTimer = setTimeout(() => hintPill.classList.add("faded"), 5500);
+      }
       build();
     };
     img.src = src;
@@ -665,8 +736,42 @@
   // ---------- Choosing a photo in the browser ----------
   // Nothing is uploaded anywhere: the photo is read and drawn right here on your computer.
   const welcome = document.getElementById("welcome");
+  const welcomeTheme = document.getElementById("welcome-theme");
   const toast = document.getElementById("toast");
-  const showToast = (html) => { toast.innerHTML = html; toast.hidden = !html; };
+  const dropOverlay = document.getElementById("drop-overlay");
+  const hudDock = document.getElementById("hud-dock");
+  const hudStatus = document.getElementById("hud-status");
+  const hintPill = document.getElementById("hint-pill");
+  const recBadge = document.getElementById("rec-badge");
+  const recTime = document.getElementById("rec-time");
+  const dockRecord = document.getElementById("dock-record");
+  const helpToggle = document.getElementById("help-toggle");
+  const helpClose = document.getElementById("help-close");
+  const controlsPanel = document.getElementById("controls-panel");
+  const recordBtn = document.getElementById("record-btn");
+  const debugBtn = document.getElementById("debug-btn");
+  const themeBtn = document.getElementById("theme-btn");
+  const themeLabel = document.getElementById("theme-label");
+  const detailSlider = document.getElementById("detail-slider");
+  const detailVal = document.getElementById("detail-val");
+  const glowSlider = document.getElementById("glow-slider");
+  const glowVal = document.getElementById("glow-val");
+  let toastTimer = null;
+  let hintTimer = null;
+  const showToast = (html, autoHideMs = 0) => {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+    toast.innerHTML = html;
+    toast.hidden = !html;
+    if (html && autoHideMs > 0) {
+      toastTimer = setTimeout(() => { toastTimer = null; if (!calib && !recorder) showToast(""); }, autoHideMs);
+    }
+  };
+  const setPanelOpen = (open) => {
+    if (!controlsPanel || !helpToggle) return;
+    controlsPanel.hidden = !open;
+    helpToggle.setAttribute("aria-expanded", String(open));
+  };
 
   function loadFile(file) {
     if (!file || !file.type.startsWith("image/")) return;
@@ -676,32 +781,51 @@
       const base = window.PORTRAIT_SETTINGS || {};
       load(reader.result, { face: base.face || { x: 0.5, y: 0.42, w: 0.18, h: 0.28 }, wind: base.wind });
       if (welcome) welcome.hidden = true;
-      showToast("Photo loaded. Press <b>C</b> and click your eyes and chin to switch on blinking and eye-tracking.");
-      setTimeout(() => { if (!calib) showToast(""); }, 8000);
+      showToast("Photo loaded. Press <b>C</b> and click your eyes and chin to switch on blinking and eye-tracking.", 8000);
     };
     reader.readAsDataURL(file);
   }
+  let dragDepth = 0;
+  window.addEventListener("dragenter", (e) => {
+    e.preventDefault();
+    if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("Files")) return;
+    dragDepth++;
+    if (dropOverlay) dropOverlay.hidden = false;
+  });
   window.addEventListener("dragover", (e) => e.preventDefault());
-  window.addEventListener("drop", (e) => { e.preventDefault(); loadFile(e.dataTransfer.files[0]); });
+  window.addEventListener("dragleave", () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0 && dropOverlay) dropOverlay.hidden = true;
+  });
+  window.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dragDepth = 0;
+    if (dropOverlay) dropOverlay.hidden = true;
+    loadFile(e.dataTransfer.files[0]);
+  });
   const picker = document.getElementById("picker");
   if (picker) picker.addEventListener("change", () => loadFile(picker.files[0]));
+  const pickerAlt = document.getElementById("picker-alt");
+  if (pickerAlt) pickerAlt.addEventListener("change", () => { loadFile(pickerAlt.files[0]); setPanelOpen(false); pickerAlt.value = ""; });
 
   // ---------- Set-up mode (press C): click left eye, right eye, chin ----------
   let calib = null;
   const CALIB_STEPS = ["the centre of the eye on the <b>left</b> of the screen",
                        "the centre of the eye on the <b>right</b> of the screen",
                        "the <b>bottom of the chin</b>"];
+  const calibDots = (step) =>
+    `<span class="step-dots" aria-hidden="true">${[0, 1, 2].map((i) => `<i class="${i < step ? "on" : ""}"></i>`).join("")}</span>`;
   function startCalib() {
     if (!image) return;
     calib = { pts: [] };
     startTime = performance.now() - 60000;   // skip the intro so the camera stands still
-    showToast(`Set-up 1/3: click ${CALIB_STEPS[0]}. <i>(Esc to cancel)</i>`);
+    showToast(`${calibDots(1)}<b>Step 1/3</b> &middot; click ${CALIB_STEPS[0]}. <i>(Esc to cancel)</i>`);
   }
   function calibClick(x, y) {
     // The camera is still during set-up, so screen → photo is a simple mapping.
     calib.pts.push([(x - offsetX) / (cols * cellW), (y - offsetY) / (rows * cellH)]);
     const n = calib.pts.length;
-    if (n < 3) { showToast(`Set-up ${n + 1}/3: click ${CALIB_STEPS[n]}.`); return; }
+    if (n < 3) { showToast(`${calibDots(n + 1)}<b>Step ${n + 1}/3</b> &middot; click ${CALIB_STEPS[n]}.`); return; }
     const [[lx, ly], [rx, ry], [, chinY]] = calib.pts;
     const dx = Math.abs(rx - lx), eyeY = (ly + ry) / 2, aspect = image.width / image.height;
     const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -714,10 +838,152 @@
     const code = `eyes: [\n    ${JSON.stringify(eyesSet[0])},\n    ${JSON.stringify(eyesSet[1])}\n  ],\n  face: ${JSON.stringify(faceSet)},`
       .replace(/"(\w+)":/g, "$1: ").replace(/,(?=\w)/g, ", ");
     if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {});
-    showToast(`Done! Blinking and eye-tracking are on. To keep these, paste into the settings in
-      <b>my-portrait.js</b> (or portrait.js), replacing the eyes/face lines:<pre>${code}</pre>
+    showToast(`Done! Blinking &amp; eye-tracking are on. Paste into <b>my-portrait.js</b> (or press <b>E</b> to download it):
+      <div class="code-wrap"><pre>${code}</pre><button type="button" class="copy-btn" data-copy="1">Copy</button></div>
       <i>Press D to check the green shapes. Click anywhere to close.</i>`);
+    const copyBtn = toast.querySelector(".copy-btn");
+    if (copyBtn) {
+      copyBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {});
+        copyBtn.textContent = "Copied!";
+        setTimeout(() => { copyBtn.textContent = "Copy"; }, 1400);
+      });
+    }
     calib = { done: true };
+  }
+
+  // ---------- Save PNG, export my-portrait.js, record WebM ----------
+  function savePng() {
+    if (!image) return;
+    const dpr = canvas.width / window.innerWidth;
+    const out = document.createElement("canvas");
+    out.width = Math.round(stage.w * dpr); out.height = Math.round(stage.h * dpr);
+    out.getContext("2d").drawImage(canvas, stage.x * dpr, stage.y * dpr, out.width, out.height, 0, 0, out.width, out.height);
+    const a = document.createElement("a");
+    a.download = "charface.png"; a.href = out.toDataURL("image/png"); a.click();
+  }
+
+  function exportPortraitJs() {
+    if (!imageSrc) return;
+    const formatted = JSON.stringify(settings, null, 2);
+    const content =
+      `// Your portrait: settings + embedded photo. Exported from index.html.\n` +
+      `// Place next to index.html. Keep out of git if you don't want your photo public.\n` +
+      `window.PORTRAIT_SETTINGS = ${formatted};\n\n` +
+      `window.PORTRAIT_SRC = ${JSON.stringify(imageSrc)};\n`;
+    const blob = new Blob([content], { type: "text/javascript" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.download = "my-portrait.js"; a.href = url; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast("Saved <b>my-portrait.js</b>. Drop it in the same folder as <b>index.html</b> to open straight to this portrait.", 6000);
+  }
+
+  let recorder = null;
+  let recChunks = [];
+  let recTimer = null;
+  let recStart = 0;
+  const formatTime = (ms) => {
+    const s = Math.floor(ms / 1000);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  };
+  function setRecordingUi(active) {
+    if (helpToggle) helpToggle.classList.toggle("recording", active);
+    if (dockRecord) dockRecord.classList.toggle("recording", active);
+    if (recBadge) recBadge.hidden = !active;
+    if (hintPill) hintPill.hidden = active;
+    if (recordBtn) {
+      recordBtn.classList.toggle("active-danger", active);
+      recordBtn.innerHTML = active ? "<kbd>V</kbd><span>Stop</span>" : "<kbd>V</kbd><span>Record clip</span>";
+    }
+    clearInterval(recTimer);
+    if (active) {
+      recStart = performance.now();
+      if (recTime) recTime.textContent = "0:00";
+      recTimer = setInterval(() => {
+        if (recTime) recTime.textContent = formatTime(performance.now() - recStart);
+      }, 250);
+    }
+  }
+  function toggleRecord() {
+    if (!image) return;
+    if (recorder) {
+      recorder.stop();
+      return;
+    }
+    if (!canvas.captureStream || typeof MediaRecorder === "undefined") {
+      showToast("Video recording isn't supported in this browser.", 4000);
+      return;
+    }
+    const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]
+      .find((t) => MediaRecorder.isTypeSupported(t)) || "";
+    const stream = canvas.captureStream(30);
+    recChunks = [];
+    try {
+      recorder = mime ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6000000 }) : new MediaRecorder(stream);
+    } catch {
+      recorder = new MediaRecorder(stream);
+    }
+    recorder.ondataavailable = (e) => { if (e.data && e.data.size) recChunks.push(e.data); };
+    recorder.onstop = () => {
+      const blob = new Blob(recChunks, { type: recorder.mimeType || "video/webm" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.download = "charface.webm"; a.href = url; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      stream.getTracks().forEach((tr) => tr.stop());
+      recorder = null; recChunks = [];
+      setRecordingUi(false);
+      showToast("Saved <b>charface.webm</b>.", 4000);
+    };
+    recorder.start();
+    setRecordingUi(true);
+    showToast('<span class="rec-dot"></span>Recording clip&hellip; press <b>V</b> or tap <b>REC</b> to stop.', 4000);
+  }
+
+  function runAction(action) {
+    if (action === "theme") { theme = theme === "dark" ? "paper" : "dark"; localStorage.setItem("ascii-theme", theme); applyTheme(); }
+    if (action === "save") savePng();
+    if (action === "replay") startTime = performance.now();
+    if (action === "debug") { debug = !debug; if (debugBtn) debugBtn.classList.toggle("active-ok", debug); }
+    if (action === "calib") { setPanelOpen(false); startCalib(); }
+    if (action === "record") { setPanelOpen(false); toggleRecord(); }
+    if (action === "export") exportPortraitJs();
+  }
+
+  if (welcomeTheme) welcomeTheme.addEventListener("click", () => runAction("theme"));
+  if (helpToggle) helpToggle.addEventListener("click", () => setPanelOpen(controlsPanel.hidden));
+  if (helpClose) helpClose.addEventListener("click", () => setPanelOpen(false));
+  if (hintPill) hintPill.addEventListener("click", () => setPanelOpen(controlsPanel.hidden));
+  if (recBadge) recBadge.addEventListener("click", toggleRecord);
+  if (hudDock) {
+    hudDock.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-action]");
+      if (btn) runAction(btn.dataset.action);
+    });
+  }
+  if (controlsPanel) {
+    controlsPanel.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-action]");
+      if (btn) runAction(btn.dataset.action);
+    });
+  }
+  let detailTimer;
+  if (detailSlider) {
+    detailSlider.addEventListener("input", () => {
+      charSize = parseFloat(detailSlider.value);
+      if (detailVal) detailVal.textContent = `${charSize}px`;
+      clearTimeout(detailTimer);
+      detailTimer = setTimeout(() => { if (image) build(); }, 80);
+    });
+  }
+  if (glowSlider) {
+    glowSlider.addEventListener("input", () => {
+      const pct = parseInt(glowSlider.value, 10);
+      glowStrength = pct / 100;
+      if (glowVal) glowVal.textContent = `${pct}%`;
+    });
   }
 
   // ---------- Interaction ----------
@@ -729,32 +995,34 @@
   document.addEventListener("pointerleave", () => { mouse.active = false; });
   window.addEventListener("blur", () => { mouse.active = false; });
   window.addEventListener("pointerdown", (e) => {
-    if (e.target.closest && e.target.closest("#welcome, #toast pre")) return;
+    if (e.target.closest && e.target.closest("#welcome, #welcome-theme, #toast pre, #toast .copy-btn, #hud-dock, #hud-status, #controls-panel")) return;
+    if (controlsPanel && !controlsPanel.hidden) setPanelOpen(false);
     if (calib && calib.done) { calib = null; showToast(""); return; }
     if (calib) { calibClick(e.clientX, e.clientY); return; }
     setMouse(e.clientX, e.clientY);
     ripples.push({ x: e.clientX, y: e.clientY, t: (performance.now() - startTime) / 1000 });
   });
   window.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
-    if (k === "t") { theme = theme === "dark" ? "paper" : "dark"; localStorage.setItem("ascii-theme", theme); applyTheme(); }
-    if (k === "s") {   // save the current frame
-      const dpr = canvas.width / window.innerWidth;
-      const out = document.createElement("canvas");
-      out.width = Math.round(stage.w * dpr); out.height = Math.round(stage.h * dpr);
-      out.getContext("2d").drawImage(canvas, stage.x * dpr, stage.y * dpr, out.width, out.height, 0, 0, out.width, out.height);
-      const a = document.createElement("a");
-      a.download = "animated-ascii-portrait.png"; a.href = out.toDataURL("image/png"); a.click();
+    if (k === "t") runAction("theme");
+    if (k === "s") runAction("save");
+    if (k === "r") runAction("replay");
+    if (k === "d") runAction("debug");
+    if (k === "c") runAction("calib");
+    if (k === "v") toggleRecord();
+    if (k === "e") exportPortraitJs();
+    if (k === "?" || k === "/") { if (image && controlsPanel) setPanelOpen(controlsPanel.hidden); }
+    if (k === "escape") {
+      if (calib) { calib = null; showToast(""); }
+      else if (controlsPanel && !controlsPanel.hidden) setPanelOpen(false);
     }
-    if (k === "r") startTime = performance.now();
-    if (k === "d") debug = !debug;
-    if (k === "c") startCalib();
-    if (k === "escape" && calib) { calib = null; showToast(""); }
   });
   let resizeTimer;
   window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(build, 150); });
 
-  build();   // size the canvas right away, even before a photo is chosen
+  applyTheme();   // apply saved dark/paper theme immediately, even on the welcome screen
+  build();        // size the canvas and ambient backdrop right away
   if (window.PORTRAIT_SRC) load(window.PORTRAIT_SRC);
   else if (welcome) welcome.hidden = false;   // no photo yet: show the "choose a photo" screen
   requestAnimationFrame(frame);
