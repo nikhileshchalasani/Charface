@@ -82,10 +82,13 @@ In `animated-ascii.js` you can also change:
 | Click / tap | A ripple spreads through the portrait |
 | `C` | Set-up: click eyes and chin |
 | `D` | Show the photo and all settings as green shapes |
+| `M` | Cycle style: **Outline** (pure black + glowing edges) / **Hybrid** / **Full** |
+| `Space` / `U` | Play/pause and mute/unmute (when a video is loaded) |
 | `T` | Switch between dark (colour on black) and paper (colour ink on white) |
 | `S` | Save the current frame as a PNG |
+| `V` | Record the live canvas as a WebM clip (includes video audio if unmuted) |
 | `R` | Replay the reveal |
-| Drop a photo | Load a different photo instantly |
+| Drop a photo or video | Load a JPG, PNG, WebP, MP4, or WebM instantly |
 
 ## What's alive
 

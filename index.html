@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <canvas id="portrait" aria-label="An animated portrait drawn with ASCII characters"></canvas>
+  <canvas id="portrait" aria-label="An animated portrait or video drawn with ASCII characters"></canvas>
 
   <!-- Subtle top-right theme toggle available on welcome screen -->
   <button id="welcome-theme" class="icon-pill corner-tr" type="button" aria-label="Toggle theme" title="Toggle theme (T)">
@@ -30,7 +30,7 @@
 
       <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span>Local-only &middot; Zero uploads</p>
       <h1 id="hero-title">Charface</h1>
-      <p class="subtitle">Turn any photo into a living, breathing portrait rendered in glowing characters. Runs entirely in your browser.</p>
+      <p class="subtitle">Turn any photo into a living portrait, or any video into glowing ASCII outlines on pure black. Runs entirely in your browser.</p>
 
       <div class="cta-row">
         <label class="button primary">
@@ -39,16 +39,16 @@
             <polyline points="17 8 12 3 7 8"></polyline>
             <line x1="12" y1="3" x2="12" y2="15"></line>
           </svg>
-          <span>Choose a photo</span>
-          <input id="picker" type="file" accept="image/*" class="sr-only" />
+          <span>Choose photo or video</span>
+          <input id="picker" type="file" accept="image/*,video/*" class="sr-only" />
         </label>
-        <p class="small">or drag &amp; drop a JPG / PNG anywhere</p>
+        <p class="small">or drag &amp; drop a JPG, PNG, MP4 or WebM anywhere</p>
       </div>
 
       <ul class="chips" aria-label="Features">
+        <li>Video Outlines</li>
         <li>Breathing</li>
         <li>Eye-tracking</li>
-        <li>Hair wind</li>
         <li>PNG &amp; WebM</li>
       </ul>
     </section>
@@ -65,7 +65,34 @@
     </button>
   </div>
 
-  <!-- Bottom-right quick action dock (shown once a photo loads) -->
+  <!-- Bottom-center minimal video transport bar (shown only in video mode) -->
+  <div id="video-bar" hidden aria-label="Video playback">
+    <button id="vid-play" type="button" aria-label="Play or pause" title="Play / Pause (Space)">
+      <svg class="icon-pause" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+        <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+        <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+      </svg>
+      <svg class="icon-play" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+        <polygon points="6,4 20,12 6,20"></polygon>
+      </svg>
+    </button>
+    <input id="vid-seek" type="range" min="0" max="1000" value="0" aria-label="Seek video" />
+    <span id="vid-time">0:00</span>
+    <button id="vid-mute" type="button" aria-label="Mute or unmute" title="Mute / Unmute (U)">
+      <svg class="icon-muted" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+        <line x1="23" y1="9" x2="17" y2="15"></line>
+        <line x1="17" y1="9" x2="23" y2="15"></line>
+      </svg>
+      <svg class="icon-unmuted" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+      </svg>
+    </button>
+  </div>
+
+  <!-- Bottom-right quick action dock (shown once a photo or video loads) -->
   <nav id="hud-dock" aria-label="Quick actions" hidden>
     <button class="icon-pill" type="button" data-action="theme" title="Toggle theme (T)" aria-label="Toggle theme">
       <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -98,12 +125,30 @@
     </div>
 
     <div class="panel-section">
-      <div class="section-label">Portrait</div>
+      <div class="section-label" id="source-section-label">Portrait</div>
       <div class="panel-grid">
-        <button type="button" data-action="calib"><kbd>C</kbd><span>Calibrate</span></button>
-        <button type="button" data-action="replay"><kbd>R</kbd><span>Replay</span></button>
-        <button type="button" data-action="debug" id="debug-btn"><kbd>D</kbd><span>Debug</span></button>
-        <label class="panel-file"><kbd>+</kbd><span>New photo</span><input id="picker-alt" type="file" accept="image/*" class="sr-only" /></label>
+        <button type="button" data-action="calib" class="photo-only"><kbd>C</kbd><span>Calibrate</span></button>
+        <button type="button" data-action="replay" class="photo-only"><kbd>R</kbd><span>Replay</span></button>
+        <button type="button" data-action="debug" id="debug-btn" class="photo-only"><kbd>D</kbd><span>Debug</span></button>
+        <button type="button" data-action="play" id="panel-play-btn" class="video-only"><kbd>&#x2423;</kbd><span>Pause</span></button>
+        <button type="button" data-action="mute" id="panel-mute-btn" class="video-only"><kbd>U</kbd><span>Unmute</span></button>
+        <label class="panel-file"><kbd>+</kbd><span>New media</span><input id="picker-alt" type="file" accept="image/*,video/*" class="sr-only" /></label>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <div class="section-label">Style</div>
+      <div class="segmented" role="group" aria-label="Render mode">
+        <button type="button" data-mode="outline" title="Pure black outlines">Outline</button>
+        <button type="button" data-mode="hybrid" title="Outlines with subtle shading">Hybrid</button>
+        <button type="button" data-mode="full" title="Full ASCII density">Full</button>
+      </div>
+      <div class="vibe-row" id="vibe-row" role="group" aria-label="Color vibe">
+        <button type="button" data-vibe="ice" title="Ice white" aria-label="Ice white"><i class="swatch ice"></i></button>
+        <button type="button" data-vibe="color" title="Original colors" aria-label="Original colors"><i class="swatch color"></i></button>
+        <button type="button" data-vibe="matrix" title="Phosphor green" aria-label="Phosphor green"><i class="swatch matrix"></i></button>
+        <button type="button" data-vibe="amber" title="CRT amber" aria-label="CRT amber"><i class="swatch amber"></i></button>
+        <button type="button" data-vibe="rose" title="Vapor rose" aria-label="Vapor rose"><i class="swatch rose"></i></button>
       </div>
     </div>
 
@@ -112,6 +157,10 @@
       <label class="slider-row">
         <span>Detail <small id="detail-val">9.5px</small></span>
         <input id="detail-slider" type="range" min="6.5" max="14" step="0.5" value="9.5" />
+      </label>
+      <label class="slider-row" id="edge-slider-row">
+        <span>Edges <small id="edge-val">55%</small></span>
+        <input id="edge-slider" type="range" min="10" max="95" step="1" value="55" />
       </label>
       <label class="slider-row">
         <span>Glow <small id="glow-val">60%</small></span>
@@ -124,7 +173,7 @@
       <div class="panel-grid">
         <button type="button" data-action="save"><kbd>S</kbd><span>Save PNG</span></button>
         <button type="button" data-action="record" id="record-btn"><kbd>V</kbd><span>Record clip</span></button>
-        <button type="button" data-action="export" class="span-2"><kbd>E</kbd><span>Download my-portrait.js</span></button>
+        <button type="button" data-action="export" class="span-2 photo-only"><kbd>E</kbd><span>Download my-portrait.js</span></button>
       </div>
     </div>
 
@@ -140,8 +189,8 @@
         <circle cx="8.5" cy="8.5" r="1.5"></circle>
         <polyline points="21 15 16 10 5 21"></polyline>
       </svg>
-      <strong>Drop photo to transform</strong>
-      <span>Processed locally &middot; JPG, PNG, WebP</span>
+      <strong>Drop photo or video to transform</strong>
+      <span>Processed locally &middot; JPG, PNG, WebP, MP4, WebM</span>
     </div>
   </div>
 
